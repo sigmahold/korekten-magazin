@@ -3,7 +3,7 @@
 Pazaruvaj "Коректен магазин": изпраща новите поръчки от Shopify към Pazaruvaj,
 за да пратят на клиента анкета за оценка (след ~10 дни).
 
-Работи като официалния код на Pazaruvaj (TrustedShop 2.0), но от сървъра:
+Изпращането става с официалния код на Pazaruvaj (TrustedShop.mjs) през send.mjs:
   1) POST https://www.pazaruvaj.com/t2/TokenRequest.php  -> Token
   2) GET  https://www.pazaruvaj.com/t2/TrustedShop.php?Token=..&WebApiKey=..&C=..
 
@@ -16,7 +16,7 @@ PAZARUVAJ_WEBAPI_KEY. Приложението в Shopify трябва да им
 """
 
 import datetime as dt
-import hashlib
+import subprocess
 import json
 import os
 import sys
@@ -124,32 +124,19 @@ def save_sent(sent):
 
 
 def send_to_pazaruvaj(email, products):
-    params = {
-        "Version": "2.0/NodeJS",
-        "WebApiKey": WEBAPI_KEY,
-        "Email": email,
-        "Products": json.dumps(products, ensure_ascii=False),
-    }
-    req = urllib.request.Request(
-        URL + "t2/TokenRequest.php", data=urllib.parse.urlencode(params).encode("utf-8")
+    """Изпраща поръчката с официалния код на Pazaruvaj (TrustedShop.mjs) през send.mjs."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    payload = json.dumps({"email": email, "products": products}, ensure_ascii=False)
+    r = subprocess.run(
+        ["node", os.path.join(here, "send.mjs")],
+        input=payload.encode("utf-8"),
+        capture_output=True,
+        cwd=here,
+        timeout=60,
     )
-    req.add_header("Content-Type", "application/x-www-form-urlencoded")
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        body = e.read().decode("utf-8", "replace")
-        raise RuntimeError(f"Pazaruvaj отказа ({e.code}): {body[:300]}")
-    token = data.get("Token")
-    if not token:
-        raise RuntimeError("Pazaruvaj не върна токен: " + json.dumps(data, ensure_ascii=False)[:300])
-
-    rnd = hashlib.md5((WEBAPI_KEY + str(time.time())).encode()).hexdigest()
-    q = urllib.parse.urlencode({"Token": token, "WebApiKey": WEBAPI_KEY, "C": rnd})
-    req2 = urllib.request.Request(URL + "t2/TrustedShop.php?" + q)
-    req2.add_header("User-Agent", "Mozilla/5.0 (TrustedShop server)")
-    with urllib.request.urlopen(req2, timeout=30) as resp:
-        resp.read()
+    if r.returncode != 0:
+        msg = (r.stderr or r.stdout).decode("utf-8", "replace").strip()
+        raise RuntimeError(msg[:400] or "неизвестна грешка")
 
 
 def main():
