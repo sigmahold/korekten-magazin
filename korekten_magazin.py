@@ -81,7 +81,7 @@ class Shopify:
                 msg = json.dumps(errors, ensure_ascii=False)
                 if "ACCESS_DENIED" in msg or "access" in msg.lower():
                     sys.exit("Shopify отказа достъп до поръчките. Дайте на приложението право "
-                             "read_orders и достъп до имейла на клиента (Protected customer data). "
+                             "read_orders (нова версия в Dev Dashboard + одобрение в магазина). "
                              "Подробно: " + msg)
                 sys.exit("Грешка от Shopify: " + msg)
             return res["data"]
@@ -159,7 +159,20 @@ def main():
         sys.exit("Липсва PAZARUVAJ_WEBAPI_KEY")
 
     api = Shopify(get_token())
-    since = (dt.datetime.utcnow() - dt.timedelta(days=DAYS_BACK)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        scopes = api.gql("{ currentAppInstallation { app { title } accessScopes { handle } } }")
+        inst = scopes["currentAppInstallation"]
+        handles = sorted(x["handle"] for x in inst["accessScopes"])
+        print(f"Приложение: {inst['app']['title']}")
+        print("Права, които магазинът е одобрил: " + ", ".join(handles))
+        if "read_orders" not in handles and "write_orders" not in handles:
+            sys.exit("Магазинът НЕ е одобрил правото read_orders за това приложение. "
+                     "Инсталирайте/обновете приложението в магазина от Dev Dashboard.")
+    except SystemExit:
+        raise
+    except Exception as e:  # noqa: BLE001
+        print(f"(не можах да прочета правата: {e})")
+    since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=DAYS_BACK)).strftime("%Y-%m-%dT%H:%M:%SZ")
     q = f"created_at:>='{since}'"
 
     orders, cursor = [], None
