@@ -22,6 +22,13 @@ jobs:
         with:
           python-version: "3.12"
 
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: Инсталиране на официалния код на Pazaruvaj
+        run: npm ci || npm install
+
       - name: Изпращане на новите поръчки към Pazaruvaj
         env:
           SHOPIFY_STORE: ${{ secrets.SHOPIFY_STORE || vars.SHOPIFY_STORE }}
