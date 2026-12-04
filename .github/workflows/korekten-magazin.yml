@@ -1,0 +1,49 @@
+name: Коректен магазин
+
+on:
+  schedule:
+    - cron: "40 */3 * * *"  # на всеки 3 часа (Pazaruvaj пращат анкетата след 10 дни)
+  workflow_dispatch:         # бутон "Run workflow" за ръчно пускане
+
+permissions:
+  contents: write            # за да запише кои поръчки вече са изпратени
+
+concurrency:
+  group: korekten-magazin
+  cancel-in-progress: false
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Изпращане на новите поръчки към Pazaruvaj
+        env:
+          SHOPIFY_STORE: ${{ secrets.SHOPIFY_STORE || vars.SHOPIFY_STORE }}
+          SHOPIFY_ACCESS_TOKEN: ${{ secrets.SHOPIFY_ACCESS_TOKEN }}
+          SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
+          SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
+          PAZARUVAJ_WEBAPI_KEY: ${{ secrets.PAZARUVAJ_WEBAPI_KEY }}
+        run: |
+          echo "Проверка на ключовете (стойностите не се показват):"
+          for k in SHOPIFY_STORE SHOPIFY_ACCESS_TOKEN SHOPIFY_CLIENT_ID SHOPIFY_CLIENT_SECRET PAZARUVAJ_WEBAPI_KEY; do
+            if [ -n "${!k}" ]; then echo "  $k - има"; else echo "  $k - НЯМА"; fi
+          done
+          python korekten_magazin.py
+
+      - name: Запис на изпратените поръчки
+        if: always()
+        run: |
+          if [ -f sent_orders.txt ] && [ -n "$(git status --porcelain sent_orders.txt)" ]; then
+            git config user.name "github-actions"
+            git config user.email "github-actions@users.noreply.github.com"
+            git add sent_orders.txt
+            git commit -m "Изпратени поръчки към Pazaruvaj"
+            git pull --rebase || true
+            git push
+          fi
